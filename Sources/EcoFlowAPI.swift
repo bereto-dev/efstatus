@@ -18,6 +18,17 @@ struct EFStatus {
     /// Voltage at the AC input (V), when the device reports it. Tells a power cut (0 V) apart from
     /// a connected grid that simply isn't charging, e.g. at the charge limit with nothing drawing.
     var gridV: Double? = nil
+    /// Charge limit set on the device (%), when below 100.
+    var chargeLimit: Int? = nil
+    /// Where the energy stops for the user (%): AC output cutoff while AC is in use, else the
+    /// battery's own discharge floor. `floorIsAC` says which one it is.
+    var dischargeFloor: Int? = nil
+    var floorIsAC = false
+    /// Battery health (%) and charge cycles of the main pack, when reported.
+    var soh: Int? = nil
+    var cycles: Int? = nil
+    /// Active faults reported by the device: module name and its code. Empty when all is well.
+    var faults: [(name: String, code: Int)] = []
 
     /// Some external power is available: watts coming in, or a live grid on the AC input.
     var hasInputPower: Bool { inW > 0 || (gridV ?? 0) >= 80 }
@@ -31,16 +42,36 @@ struct EFStatus {
     /// grid with nothing plugged in reported −7 W), which would show estimates of hundreds of hours.
     private static let idleW: Double = 10
 
+    /// Wh per percent of charge. Working in percent keeps the limits exact: the BMS Wh figures
+    /// (design mAh × present volts) don't line up with the device's own percentage.
+    private var whPerPct: Double? {
+        guard let r = remainWh, let s = soc, s > 0 else { return nil }
+        return Double(r) / Double(s)
+    }
+
+    /// Energy left before the floor, or all of it when the floor or percentage is unknown.
+    private var usableWh: Double? {
+        guard let r = remainWh else { return nil }
+        guard let f = dischargeFloor, let per = whPerPct else { return Double(r) }
+        return Double(r) - per * Double(f)
+    }
+
     var timeToEmptyMin: Int? {
         let net = -netW
-        guard let r = remainWh, net > Self.idleW else { return nil }
-        return Int(Double(r) / net * 60)
+        guard let u = usableWh, u > 0, net > Self.idleW else { return nil }
+        return Int(u / net * 60)
     }
 
     var timeToFullMin: Int? {
         let net = netW
-        guard let r = remainWh, let c = capacityWh, net > Self.idleW, c > r else { return nil }
-        return Int(Double(c - r) / net * 60)
+        guard net > Self.idleW, let r = remainWh else { return nil }
+        let missing: Double
+        if let per = whPerPct {
+            missing = per * Double(chargeLimit ?? 100) - Double(r)
+        } else if let c = capacityWh {
+            missing = Double(c - r)
+        } else { return nil }
+        return missing > 0 ? Int(missing / net * 60) : nil
     }
 
     func fmtTime(_ min: Int) -> String {
@@ -48,12 +79,26 @@ struct EFStatus {
         return h > 0 ? "\(h)h \(m)m" : "\(m)m"
     }
 
+    /// The time line, split in two: the estimate, and an optional dimmer note on what it counts to.
+    var timeParts: (main: String, note: String?) {
+        if let t = timeToFullMin {
+            return ("Full in \(fmtTime(t))", chargeLimit.map { "to the \($0)% limit" })
+        }
+        if let t = timeToEmptyMin {
+            return ("\(fmtTime(t)) remaining",
+                    dischargeFloor.map { floorIsAC ? "until AC off at \($0)%" : "until shutoff at \($0)%" })
+        }
+        if remainWh == nil { return ("Calculating…", nil) }
+        if let l = chargeLimit, let s = soc, s >= l, hasInputPower {
+            return ("Charged to \(l)% limit", "on input power")
+        }
+        // Battery idle: input covers the load, or nothing runs.
+        return (hasInputPower ? "On input power" : "No input power", nil)
+    }
+
     var timeLabel: String {
-        if let t = timeToFullMin  { return "Full in \(fmtTime(t))" }
-        if let t = timeToEmptyMin { return "\(fmtTime(t)) remaining" }
-        if remainWh == nil { return "Calculating…" }
-        // Battery idle: input covers the load (e.g. plugged in at the charge limit), or nothing runs.
-        return hasInputPower ? "On input power" : "No input power"
+        let p = timeParts
+        return p.note.map { "\(p.main) · \($0)" } ?? p.main
     }
 
     var hasTimeEstimate: Bool { timeToFullMin != nil || timeToEmptyMin != nil }
@@ -65,6 +110,8 @@ struct BatteryPack {
     let soc: Int?
     let remainWh: Int?
     let capacityWh: Int?
+    var soh: Int? = nil
+    var cycles: Int? = nil
 }
 
 struct MQTTCredentials {
@@ -105,9 +152,12 @@ final class EcoFlowAPI {
         "bmsMaster.f32ShowSoc", "bmsMaster.soc", "bmsMaster.inputWatts", "bmsMaster.outputWatts",
         "bmsMaster.remainCap", "bmsMaster.designCap", "bmsMaster.vol", "bmsMaster.amp",
         "ems.lcdShowSoc", "inv.acInVol",
+        "bms_emsStatus.maxChargeSoc", "bms_emsStatus.minDsgSoc", "ems.maxChargeSoc", "ems.minDsgSoc",
+        "pd.errCode", "inv.errCode", "mppt.faultCode", "bms_bmsStatus.bmsFault", "bmsMaster.bmsFault",
+        "pd.minAcoutSoc", "bms_bmsStatus.soh", "bms_bmsStatus.cycles", "bmsMaster.soh", "bmsMaster.cycles",
         "cmsBattSoc", "ems.soc", "soc", "powInSumW", "powOutSumW",
         "wattsInSum", "wattsOutSum", "inputWatts", "outputWatts", "inputPower", "outputPower",
-    ] + slavePrefixes.flatMap { p in ["soc", "remainCap", "designCap", "vol", "amp"].map { p + $0 } }
+    ] + slavePrefixes.flatMap { p in ["soc", "remainCap", "designCap", "vol", "amp", "soh", "cycles", "bmsFault"].map { p + $0 } }
 
     /// Where an attached extra battery reports: bms_slave on a DELTA 2,
     /// bms_slave_bmsSlaveStatus_N on a DELTA 2 Max (up to two extra batteries),
@@ -260,7 +310,8 @@ final class EcoFlowAPI {
             let cap  = Int(design * v / 1_000_000)
             let pSoc = dOpt(p + "soc").map { Int($0.rounded()) }
             let rem  = dOpt(p + "remainCap").map { Int($0 * v / 1_000_000) } ?? pSoc.map { cap * $0 / 100 }
-            extras.append(BatteryPack(name: "EXTRA", soc: pSoc, remainWh: rem, capacityWh: cap))
+            extras.append(BatteryPack(name: "EXTRA", soc: pSoc, remainWh: rem, capacityWh: cap,
+                                      soh: dOpt(p + "soh").map { Int($0) }, cycles: dOpt(p + "cycles").map { Int($0) }))
             extraPrefixes.append(p)
         }
         var packs: [BatteryPack] = []
@@ -268,11 +319,14 @@ final class EcoFlowAPI {
            extras.allSatisfy({ $0.remainWh != nil }) {
             if extras.count > 1 {
                 extras = extras.enumerated().map { i, e in
-                    BatteryPack(name: "EXTRA \(i + 1)", soc: e.soc, remainWh: e.remainWh, capacityWh: e.capacityWh)
+                    BatteryPack(name: "EXTRA \(i + 1)", soc: e.soc, remainWh: e.remainWh, capacityWh: e.capacityWh,
+                                soh: e.soh, cycles: e.cycles)
                 }
             }
             let mainSoc = dOpt(mainPrefix + "soc").map { Int($0.rounded()) }
-            packs    = [BatteryPack(name: "MAIN", soc: mainSoc, remainWh: mainRem, capacityWh: mainCap)] + extras
+            packs    = [BatteryPack(name: "MAIN", soc: mainSoc, remainWh: mainRem, capacityWh: mainCap,
+                                    soh: dOpt(mainPrefix + "soh").map { Int($0) },
+                                    cycles: dOpt(mainPrefix + "cycles").map { Int($0) })] + extras
             remainWh = packs.reduce(0) { $0 + ($1.remainWh ?? 0) }
             capWh    = packs.reduce(0) { $0 + ($1.capacityWh ?? 0) }
         }
@@ -298,10 +352,39 @@ final class EcoFlowAPI {
         let deviceLabel = isProGen ? (d("bmsMaster.designCap") >= 60_000 ? "DELTA PRO" : "DELTA MAX")
                         : isDelta3 ? "DELTA 3" : isDelta2 ? "DELTA 2" : "ECOFLOW"
 
+        // Limits set in the device's app. The usable floor is the AC cutoff while AC powers something
+        // (the inverter shuts off there), otherwise the battery's own discharge floor.
+        let limit = dOpt("bms_emsStatus.maxChargeSoc", "ems.maxChargeSoc").map { Int($0) }
+        let dsgFloor = dOpt("bms_emsStatus.minDsgSoc", "ems.minDsgSoc").map { Int($0) }
+        let acFloor = dOpt("pd.minAcoutSoc").map { Int($0) }
+        let acInUse = d("inv.outputWatts") > 0
+        var floor = dsgFloor, floorIsAC = false
+        if acInUse, let a = acFloor, a > (dsgFloor ?? 0) { floor = a; floorIsAC = true }
+
+        // Faults. Only fields that read 0 on healthy DELTA 2 and DELTA Pro units count: the BMS
+        // errCode / allErrCode fields carry non-zero values in normal operation, so they're ignored.
+        var faults: [(name: String, code: Int)] = []
+        func fault(_ key: String, _ name: String) {
+            if let c = dOpt(key).map({ Int($0) }), c != 0 { faults.append((name, c)) }
+        }
+        fault("pd.errCode", "System fault")
+        fault("inv.errCode", "Inverter fault")
+        fault("mppt.faultCode", "Solar/DC fault")
+        fault(mainPrefix + "bmsFault", extraPrefixes.isEmpty ? "Battery fault" : "Main battery fault")
+        for (i, p) in extraPrefixes.enumerated() {
+            fault(p + "bmsFault", extraPrefixes.count > 1 ? "Extra battery \(i + 1) fault" : "Extra battery fault")
+        }
+
         return EFStatus(inW: inW, outW: outW, soc: soc,
                         remainWh: remainWh, capacityWh: capWh, deviceLabel: deviceLabel,
                         packs: packs, batteryW: batteryW,
-                        gridV: dOpt("inv.acInVol").map { $0 / 1000 })
+                        gridV: dOpt("inv.acInVol").map { $0 / 1000 },
+                        chargeLimit: limit.flatMap { (1..<100).contains($0) ? $0 : nil },
+                        dischargeFloor: floor.flatMap { (1..<100).contains($0) ? $0 : nil },
+                        floorIsAC: floorIsAC,
+                        soh: dOpt(mainPrefix + "soh").flatMap { (1...100).contains(Int($0)) ? Int($0) : nil },
+                        cycles: dOpt(mainPrefix + "cycles").map { Int($0) },
+                        faults: faults)
     }
 
     private static func zip2(_ a: Double?, _ b: Double?) -> (Double, Double)? {

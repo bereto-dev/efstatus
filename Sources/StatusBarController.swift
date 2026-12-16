@@ -399,7 +399,7 @@ final class StatusBarController: NSObject {
         lastStatus = st
         evaluateInput(st)
         evaluateBattery(st)
-        setStatusTitle(st.socLabel)
+        setStatusTitle(st.socLabel, fault: !st.faults.isEmpty)
         if popup?.isVisible == true { popup?.update(st) }
         return st
     }
@@ -610,6 +610,7 @@ final class StatusBarController: NSObject {
             l.append("Input: \(Int(st.inW)) W · Output: \(Int(st.outW)) W")
             l.append("Battery power: \(st.batteryW.map { "\(Int($0)) W" } ?? "n/a") · smoothed net: \(st.smoothedNetW.map { "\(Int($0)) W" } ?? "n/a")")
             l.append("Time line: \(st.timeLabel)")
+            l.append("Faults: " + (st.faults.isEmpty ? "none" : st.faults.map { "\($0.name) \($0.code)" }.joined(separator: ", ")))
             if !st.packs.isEmpty {
                 l.append("Packs: " + st.packs.map { p in
                     "\(p.name) \(p.soc.map { "\($0)%" } ?? "?") \(p.remainWh.map(String.init) ?? "?")/\(p.capacityWh.map(String.init) ?? "?") Wh"
@@ -653,10 +654,16 @@ final class StatusBarController: NSObject {
 
     // MARK: – Helpers
 
-    private func setStatusTitle(_ value: String) {
-        guard value != lastTitle else { return }
-        lastTitle = value
-        statusItem.button?.title = value
+    /// The percentage in the menu bar, with a red ⚠ in front while the device reports a fault.
+    private func setStatusTitle(_ value: String, fault: Bool = false) {
+        let key = (fault ? "!" : "") + value
+        guard key != lastTitle else { return }
+        lastTitle = key
+        guard fault, let button = statusItem.button else { statusItem.button?.title = value; return }
+        let font = NSFont.menuBarFont(ofSize: 0)
+        let t = NSMutableAttributedString(string: "⚠ ", attributes: [.font: font, .foregroundColor: NSColor.systemRed])
+        t.append(NSAttributedString(string: value, attributes: [.font: font, .foregroundColor: NSColor.controlTextColor]))
+        button.attributedTitle = t
     }
 
     private func makeTimer(_ interval: TimeInterval, repeats: Bool, _ block: @escaping () -> Void) -> Timer {

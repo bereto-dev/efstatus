@@ -29,7 +29,9 @@ class PopupPanel: NSPanel {
     private var packsDivWidth: NSLayoutConstraint!
 
     private let refreshButton = RefreshButton()
+    private let closeButton   = RefreshButton(symbol: "xmark", label: "Close")
     var onRefresh: (() -> Void)?
+    var onClose: (() -> Void)?
 
     convenience init() {
         self.init(
@@ -65,11 +67,13 @@ class PopupPanel: NSPanel {
         inWLabel.textColor  = NSColor(red: 0.25, green: 0.90, blue: 0.50, alpha: 1)
         outWLabel.textColor = NSColor(red: 1.00, green: 0.42, blue: 0.38, alpha: 1)
 
-        // Header row: BATTERY label + updated timestamp + refresh button
+        // Header row: refresh button + model name … health badge + close button
         let headerSpacer = NSView()
         headerSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         refreshButton.onTap = { [weak self] in self?.onRefresh?() }
-        let headerRow = hstack([batteryLabel, headerSpacer, healthPill, refreshButton], spacing: 6, align: .centerY)
+        closeButton.onTap   = { [weak self] in self?.onClose?() }
+        let headerRow = hstack([refreshButton, batteryLabel, headerSpacer, healthPill, closeButton], spacing: 6, align: .centerY)
+        headerRow.setCustomSpacing(4, after: refreshButton)
         healthPill.isHidden = true
 
         // Percent row
@@ -462,11 +466,14 @@ class RefreshButton: NSView {
     private var isLoading = false
     private var spinTimer: Timer?
 
-    override init(frame: NSRect) {
+    convenience override init(frame: NSRect) { self.init(symbol: "arrow.clockwise", label: "Refresh") }
+
+    init(symbol: String, label: String) {
         super.init(frame: NSRect(x: 0, y: 0, width: 16, height: 16))
-        let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .medium)
-        imageView.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Refresh")?
+        let cfg = NSImage.SymbolConfiguration(pointSize: symbol == "xmark" ? 10 : 11, weight: .medium)
+        imageView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
             .withSymbolConfiguration(cfg)
+        toolTip = label
         imageView.contentTintColor = NSColor.white.withAlphaComponent(0.4)
         imageView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(imageView)

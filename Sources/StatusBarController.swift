@@ -496,6 +496,7 @@ final class StatusBarController: NSObject {
         if popup == nil {
             popup = PopupPanel()
             popup?.onRefresh = { [weak self] in self?.manualRefresh() }
+            popup?.onClose   = { [weak self] in self?.closePopup() }
         }
         if isOffline {
             popup?.setOffline()

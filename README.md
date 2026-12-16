@@ -1,4 +1,4 @@
-# EFStatus (v2.7.0)
+# EFStatus (v2.7.1)
 
 A lightweight macOS menu bar app that shows real-time EcoFlow Delta 2 battery status — no phone app needed, no Node.js, no cloud subscriptions. Ships as a universal binary for Intel and Apple Silicon (macOS 13+).
 
@@ -140,6 +140,9 @@ chmod +x diag.sh
 ```
 
 ## Changelog
+
+### 2.7.1 — Close button
+- The popup has a close (×) button in the top-right corner; the refresh button moved to the left of the device name
 
 ### 2.7.0 — Charge limits, battery health, fault alerts
 - **Charge limits:** the battery bar marks your charge limit and the level where power stops. "Full in" counts to the charge limit (e.g. 90%), and the remaining time counts until AC turns off (or the battery stops), so estimates match what you actually get

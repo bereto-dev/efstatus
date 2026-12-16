@@ -15,6 +15,12 @@ struct EFStatus {
     /// Net power at the packs (+ charging, − discharging), set only with an extra battery attached:
     /// there, port watts can't tell external power from the transfer between packs.
     var batteryW: Double? = nil
+    /// Voltage at the AC input (V), when the device reports it. Tells a power cut (0 V) apart from
+    /// a connected grid that simply isn't charging, e.g. at the charge limit with nothing drawing.
+    var gridV: Double? = nil
+
+    /// Some external power is available: watts coming in, or a live grid on the AC input.
+    var hasInputPower: Bool { inW > 0 || (gridV ?? 0) >= 80 }
 
     var socLabel: String { soc.map { "\($0)%" } ?? "—" }
     var socProgress: Double { soc.map { Double($0) / 100.0 } ?? 0 }
@@ -47,7 +53,7 @@ struct EFStatus {
         if let t = timeToEmptyMin { return "\(fmtTime(t)) remaining" }
         if remainWh == nil { return "Calculating…" }
         // Battery idle: input covers the load (e.g. plugged in at the charge limit), or nothing runs.
-        return inW > 0 ? "On input power" : "No input power"
+        return hasInputPower ? "On input power" : "No input power"
     }
 
     var hasTimeEstimate: Bool { timeToFullMin != nil || timeToEmptyMin != nil }
@@ -98,7 +104,7 @@ final class EcoFlowAPI {
         "bms_bmsStatus.remainCap", "bms_bmsStatus.designCap", "bms_bmsStatus.vol", "bms_bmsStatus.amp",
         "bmsMaster.f32ShowSoc", "bmsMaster.soc", "bmsMaster.inputWatts", "bmsMaster.outputWatts",
         "bmsMaster.remainCap", "bmsMaster.designCap", "bmsMaster.vol", "bmsMaster.amp",
-        "ems.lcdShowSoc",
+        "ems.lcdShowSoc", "inv.acInVol",
         "cmsBattSoc", "ems.soc", "soc", "powInSumW", "powOutSumW",
         "wattsInSum", "wattsOutSum", "inputWatts", "outputWatts", "inputPower", "outputPower",
     ] + slavePrefixes.flatMap { p in ["soc", "remainCap", "designCap", "vol", "amp"].map { p + $0 } }
@@ -294,7 +300,8 @@ final class EcoFlowAPI {
 
         return EFStatus(inW: inW, outW: outW, soc: soc,
                         remainWh: remainWh, capacityWh: capWh, deviceLabel: deviceLabel,
-                        packs: packs, batteryW: batteryW)
+                        packs: packs, batteryW: batteryW,
+                        gridV: dOpt("inv.acInVol").map { $0 / 1000 })
     }
 
     private static func zip2(_ a: Double?, _ b: Double?) -> (Double, Double)? {

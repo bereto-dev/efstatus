@@ -44,6 +44,7 @@ final class StatusBarController: NSObject {
     private var zeroInputSince:    Date?
     private var inputConfirmedLost = false
     private var verifyingInput     = false
+    private var gridCheckedAtZero  = false   // a fresh read confirmed the grid during this 0 W stretch
     private var lastSoc:           Int?
     private var lowNotified:       Set<Int> = []
     private var fullNotified       = false
@@ -126,6 +127,7 @@ final class StatusBarController: NSObject {
         zeroInputSince = nil
         inputConfirmedLost = false
         verifyingInput = false
+        gridCheckedAtZero = false
         lastSoc = nil
         lowNotified = []
         fullNotified = false
@@ -409,13 +411,19 @@ final class StatusBarController: NSObject {
         if st.inW > 0 {
             sawInput = true
             zeroInputSince = nil
-            if inputConfirmedLost {
-                inputConfirmedLost = false
-                if NotificationPref.inputRestored.isOn {
-                    Notifier.send(.input, "Input power restored — \(Int(st.inW)) W")
-                }
-            }
+            gridCheckedAtZero = false
+            notifyInputRestored(st)
             return
+        }
+        // 0 W in. A live grid voltage means the grid is there but not charging (charge limit
+        // reached, nothing drawing), so no alert. The voltage could be a stale reading, though:
+        // confirm it once per 0 W stretch with a fresh full read.
+        if st.hasInputPower {
+            sawInput = true
+            notifyInputRestored(st)
+            if gridCheckedAtZero { return }
+        } else {
+            gridCheckedAtZero = false
         }
         guard sawInput, !inputConfirmedLost, !verifyingInput else { return }
         let since = zeroInputSince ?? Date()
@@ -426,11 +434,21 @@ final class StatusBarController: NSObject {
         restPoll(full: true) { [weak self] verified in
             guard let self else { return }
             self.verifyingInput = false
-            guard let v = verified, v.inW == 0, !self.inputConfirmedLost else { return }
+            guard let v = verified else { return }
+            if v.hasInputPower { self.gridCheckedAtZero = true; return }
+            guard !self.inputConfirmedLost else { return }
             self.inputConfirmedLost = true
             if NotificationPref.inputLost.isOn {
                 Notifier.send(.input, "No input power — drawing \(Int(v.outW)) W from battery")
             }
+        }
+    }
+
+    private func notifyInputRestored(_ st: EFStatus) {
+        guard inputConfirmedLost else { return }
+        inputConfirmedLost = false
+        if NotificationPref.inputRestored.isOn {
+            Notifier.send(.input, st.inW > 0 ? "Input power restored — \(Int(st.inW)) W" : "Input power restored")
         }
     }
 

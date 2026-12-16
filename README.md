@@ -1,4 +1,4 @@
-# EFStatus (v2.6.1)
+# EFStatus (v2.7.0)
 
 A lightweight macOS menu bar app that shows real-time EcoFlow Delta 2 battery status — no phone app needed, no Node.js, no cloud subscriptions. Ships as a universal binary for Intel and Apple Silicon (macOS 13+).
 
@@ -8,12 +8,14 @@ A lightweight macOS menu bar app that shows real-time EcoFlow Delta 2 battery st
 
 ## What it shows
 
-**Menu bar:** `EF⚡ 89%`
+**Menu bar:** `EF⚡ 89%` (a red ⚠ appears before the percentage while the device reports a fault)
 
 **Popup:**
 - Battery % + remaining Wh + visual bar
 - With an extra battery attached: a MAIN / EXTRA row with each pack's % and Wh (the Wh and time estimates cover every pack)
-- Time to full / time to empty
+- Time to full / time to empty, counted to the charge limit and to where the device stops supplying power (shown as marks on the bar)
+- Battery health; hover it for the charge cycles
+- Fault codes, in a red banner, when the device reports any
 - Live input watts (green) and output watts (red)
 - Device model (DELTA 2 / DELTA 3 / DELTA PRO)
 
@@ -138,6 +140,14 @@ chmod +x diag.sh
 ```
 
 ## Changelog
+
+### 2.7.0 — Charge limits, battery health, fault alerts
+- **Charge limits:** the battery bar marks your charge limit and the level where power stops. "Full in" counts to the charge limit (e.g. 90%), and the remaining time counts until AC turns off (or the battery stops), so estimates match what you actually get
+- At the charge limit on grid power, the popup reads "Charged to 90% limit · on input power"
+- **Battery health:** a ♡ badge shows the battery's health; hover it to see the charge cycles. With an extra battery, each pack shows its own
+- **Faults:** if the device reports a fault, a red banner shows it under the model name and a red ⚠ appears in the menu bar
+- **More reliable outage alert:** the "No input power" alert now also checks the grid voltage, so it no longer fires when the device is plugged in but not charging (e.g. at its charge limit with nothing drawing power)
+- The popup is wider, so everything fits on one line
 
 ### 2.6.1 — DELTA Pro support, better diagnostics
 - **DELTA Pro:** the popup names it DELTA PRO instead of DELTA 3, shows the remaining time during an outage instead of "Calculating…", and adds the MAIN / EXTRA row when an extra battery is attached

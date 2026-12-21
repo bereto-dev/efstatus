@@ -1,4 +1,4 @@
-# EFStatus (v2.7.1)
+# EFStatus (v2.8.0)
 
 A lightweight macOS menu bar app that shows real-time EcoFlow Delta 2 battery status — no phone app needed, no Node.js, no cloud subscriptions. Ships as a universal binary for Intel and Apple Silicon (macOS 13+).
 
@@ -141,6 +141,10 @@ chmod +x diag.sh
 ```
 
 ## Changelog
+
+### 2.8.0 — Battery temperature
+- The popup shows the battery's temperature (°C) next to its health. With an extra battery, each pack shows its own
+- **Copy Diagnostics** includes the temperature
 
 ### 2.7.1 — Close button
 - The popup has a close (×) button in the top-right corner; the refresh button moved to the left of the device name

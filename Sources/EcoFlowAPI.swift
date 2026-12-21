@@ -27,6 +27,8 @@ struct EFStatus {
     /// Battery health (%) and charge cycles of the main pack, when reported.
     var soh: Int? = nil
     var cycles: Int? = nil
+    /// Temperature of the main pack (°C), when reported.
+    var tempC: Int? = nil
     /// Active faults reported by the device: module name and its code. Empty when all is well.
     var faults: [(name: String, code: Int)] = []
 
@@ -112,6 +114,7 @@ struct BatteryPack {
     let capacityWh: Int?
     var soh: Int? = nil
     var cycles: Int? = nil
+    var tempC: Int? = nil
 }
 
 struct MQTTCredentials {
@@ -155,9 +158,10 @@ final class EcoFlowAPI {
         "bms_emsStatus.maxChargeSoc", "bms_emsStatus.minDsgSoc", "ems.maxChargeSoc", "ems.minDsgSoc",
         "pd.errCode", "inv.errCode", "mppt.faultCode", "bms_bmsStatus.bmsFault", "bmsMaster.bmsFault",
         "pd.minAcoutSoc", "bms_bmsStatus.soh", "bms_bmsStatus.cycles", "bmsMaster.soh", "bmsMaster.cycles",
+        "bms_bmsStatus.temp", "bmsMaster.temp",
         "cmsBattSoc", "ems.soc", "soc", "powInSumW", "powOutSumW",
         "wattsInSum", "wattsOutSum", "inputWatts", "outputWatts", "inputPower", "outputPower",
-    ] + slavePrefixes.flatMap { p in ["soc", "remainCap", "designCap", "vol", "amp", "soh", "cycles", "bmsFault"].map { p + $0 } }
+    ] + slavePrefixes.flatMap { p in ["soc", "remainCap", "designCap", "vol", "amp", "soh", "cycles", "temp", "bmsFault"].map { p + $0 } }
 
     /// Where an attached extra battery reports: bms_slave on a DELTA 2,
     /// bms_slave_bmsSlaveStatus_N on a DELTA 2 Max (up to two extra batteries),
@@ -311,7 +315,8 @@ final class EcoFlowAPI {
             let pSoc = dOpt(p + "soc").map { Int($0.rounded()) }
             let rem  = dOpt(p + "remainCap").map { Int($0 * v / 1_000_000) } ?? pSoc.map { cap * $0 / 100 }
             extras.append(BatteryPack(name: "EXTRA", soc: pSoc, remainWh: rem, capacityWh: cap,
-                                      soh: dOpt(p + "soh").map { Int($0) }, cycles: dOpt(p + "cycles").map { Int($0) }))
+                                      soh: dOpt(p + "soh").map { Int($0) }, cycles: dOpt(p + "cycles").map { Int($0) },
+                                      tempC: dOpt(p + "temp").map { Int($0.rounded()) }))
             extraPrefixes.append(p)
         }
         var packs: [BatteryPack] = []
@@ -320,13 +325,14 @@ final class EcoFlowAPI {
             if extras.count > 1 {
                 extras = extras.enumerated().map { i, e in
                     BatteryPack(name: "EXTRA \(i + 1)", soc: e.soc, remainWh: e.remainWh, capacityWh: e.capacityWh,
-                                soh: e.soh, cycles: e.cycles)
+                                soh: e.soh, cycles: e.cycles, tempC: e.tempC)
                 }
             }
             let mainSoc = dOpt(mainPrefix + "soc").map { Int($0.rounded()) }
             packs    = [BatteryPack(name: "MAIN", soc: mainSoc, remainWh: mainRem, capacityWh: mainCap,
                                     soh: dOpt(mainPrefix + "soh").map { Int($0) },
-                                    cycles: dOpt(mainPrefix + "cycles").map { Int($0) })] + extras
+                                    cycles: dOpt(mainPrefix + "cycles").map { Int($0) },
+                                    tempC: dOpt(mainPrefix + "temp").map { Int($0.rounded()) })] + extras
             remainWh = packs.reduce(0) { $0 + ($1.remainWh ?? 0) }
             capWh    = packs.reduce(0) { $0 + ($1.capacityWh ?? 0) }
         }
@@ -384,6 +390,7 @@ final class EcoFlowAPI {
                         floorIsAC: floorIsAC,
                         soh: dOpt(mainPrefix + "soh").flatMap { (1...100).contains(Int($0)) ? Int($0) : nil },
                         cycles: dOpt(mainPrefix + "cycles").map { Int($0) },
+                        tempC: dOpt(mainPrefix + "temp").map { Int($0.rounded()) },
                         faults: faults)
     }
 

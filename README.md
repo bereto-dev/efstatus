@@ -14,6 +14,7 @@ A lightweight macOS menu bar app that shows real-time EcoFlow Delta 2 battery st
 - Battery % + remaining Wh + visual bar
 - With an extra battery attached: a MAIN / EXTRA row with each pack's % and Wh (the Wh and time estimates cover every pack)
 - Time to full / time to empty, counted to the charge limit and to where the device stops supplying power (shown as marks on the bar)
+- Battery temperature (°C), per pack when an extra battery is attached
 - Battery health; hover it for the charge cycles
 - Fault codes, in a red banner, when the device reports any
 - Live input watts (green) and output watts (red)

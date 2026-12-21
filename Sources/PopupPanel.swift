@@ -10,6 +10,7 @@ class PopupPanel: NSPanel {
     private let whLabel      = label("",        size: 11, weight: .regular,  alpha: 0.5)
     private let progressBar  = ProgressBar()
     private let limitLabels  = LimitLabels()
+    private let tempPill     = TempPill()
     private let healthPill   = HealthPill()
     private let faultBanner  = FaultBanner()
     private var faultWidth: NSLayoutConstraint!
@@ -22,7 +23,7 @@ class PopupPanel: NSPanel {
     private let outWLabel     = label("— W",    size: 13, weight: .bold,     alpha: 1)
 
     // Per-pack row (MAIN / EXTRA), shown only when an extra battery is attached.
-    private var packCols: [(title: NSTextField, health: HealthPill, value: NSTextField, col: NSStackView)] = []
+    private var packCols: [(title: NSTextField, temp: TempPill, health: HealthPill, value: NSTextField, col: NSStackView)] = []
     private var packsRow: NSStackView!
     private var packsRowWidth: NSLayoutConstraint!
     private let packsDiv = Divider()
@@ -72,7 +73,7 @@ class PopupPanel: NSPanel {
         headerSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         refreshButton.onTap = { [weak self] in self?.onRefresh?() }
         closeButton.onTap   = { [weak self] in self?.onClose?() }
-        let headerRow = hstack([refreshButton, batteryLabel, headerSpacer, healthPill, closeButton], spacing: 6, align: .centerY)
+        let headerRow = hstack([refreshButton, batteryLabel, headerSpacer, tempPill, healthPill, closeButton], spacing: 6, align: .centerY)
         headerRow.setCustomSpacing(4, after: refreshButton)
         healthPill.isHidden = true
 
@@ -100,9 +101,12 @@ class PopupPanel: NSPanel {
         // Pack row — one column per pack, outer columns pushed to the edges like the watts row
         packCols = (0..<3).map { _ in
             let t = label("", size: 9,  weight: .semibold, alpha: 0.45)
+            let d = TempPill()
             let h = HealthPill()
+            // Two columns have no room for the temperature and "♡ NN% · NNN cycles" side by side.
+            h.onDetail = { [weak d] on in d?.isCovered = on }
             let v = label("", size: 11, weight: .medium,   alpha: 0.85)
-            return (t, h, v, vstack([hstack([t, h], spacing: 5, align: .centerY), v], spacing: 2))
+            return (t, d, h, v, vstack([hstack([t, d, h], spacing: 5, align: .centerY), v], spacing: 2))
         }
         packsRow = NSStackView(views: packCols.map { $0.col })
         packsRow.orientation  = .horizontal
@@ -158,7 +162,7 @@ class PopupPanel: NSPanel {
     private func setPacks(_ packs: [BatteryPack]) {
         let show = packs.count > 1
         if show {
-            let compact = packs.count > 2   // three columns don't fit "NN% · NNNN Wh"
+            let compact = packs.count > 2   // three columns don't fit "NN% · NNNN Wh" nor both badges
             for (i, c) in packCols.enumerated() {
                 guard i < packs.count else { c.col.isHidden = true; continue }
                 let p = packs[i]
@@ -166,7 +170,8 @@ class PopupPanel: NSPanel {
                 c.col.isHidden      = false
                 c.title.stringValue = p.name
                 c.health.set(soh: p.soh, cycles: p.cycles, name: p.name)
-                c.value.stringValue = compact ? pct : p.remainWh.map { "\(pct) · \($0) Wh" } ?? pct
+                c.temp.set(compact ? nil : p.tempC, name: p.name)
+                c.value.stringValue = compact ? p.tempC.map { "\(pct) · \($0)°C" } ?? pct : p.remainWh.map { "\(pct) · \($0) Wh" } ?? pct
             }
         }
         guard packsRow.isHidden == show else { return }
@@ -176,8 +181,9 @@ class PopupPanel: NSPanel {
         if show { packsRowWidth.isActive = true; packsDivWidth.isActive = true; packsDiv.needsDisplay = true }
     }
 
-    private func blankPacks() {
-        for c in packCols { c.value.stringValue = "—" }
+    private func blankReadings() {
+        tempPill.blank()
+        for c in packCols { c.value.stringValue = "—"; c.temp.blank() }
     }
 
     func update(_ st: EFStatus) {
@@ -197,7 +203,8 @@ class PopupPanel: NSPanel {
             faultBanner.isHidden = st.faults.isEmpty
             if !faultBanner.isHidden { faultWidth.isActive = true }
         }
-        // With an extra battery, health shows per pack instead.
+        // With an extra battery, temperature and health show per pack instead.
+        tempPill.set(st.packs.count > 1 ? nil : st.tempC, name: nil)
         healthPill.set(soh: st.packs.count > 1 ? nil : st.soh, cycles: st.cycles, name: nil)
         inWLabel.stringValue     = "\(Int(st.inW)) W"
         outWLabel.stringValue    = "\(Int(st.outW)) W"
@@ -229,7 +236,7 @@ class PopupPanel: NSPanel {
         timeLabel.stringValue    = "Updating…"
         timeLabel.textColor      = NSColor.white.withAlphaComponent(0.4)
         timeBoltView.isHidden    = true
-        blankPacks()
+        blankReadings()
         inWLabel.stringValue     = "— W"
         outWLabel.stringValue    = "— W"
         refreshButton.setLoading(true)
@@ -242,7 +249,7 @@ class PopupPanel: NSPanel {
         timeLabel.stringValue    = "Lost connection"
         timeLabel.textColor      = NSColor.white.withAlphaComponent(0.4)
         timeBoltView.isHidden    = true
-        blankPacks()
+        blankReadings()
         inWLabel.stringValue     = "— W"
         outWLabel.stringValue    = "— W"
         refreshButton.setLoading(false)
@@ -404,11 +411,9 @@ class FaultBanner: NSView {
     }
 }
 
-/// "♡ 98%" badge. Hovering it shows the charge cycles in place: the popup is a non-activating
-/// panel of a menu bar app, where standard tooltips don't appear.
-class HealthPill: NSView {
-    private let text = NSTextField(labelWithString: "")
-    private var short = "", long = ""
+/// Small grey badge: the shared look of the temperature and health badges.
+class Pill: NSView {
+    fileprivate let text = NSTextField(labelWithString: "")
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -425,9 +430,44 @@ class HealthPill: NSView {
             text.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             text.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
         ])
+        isHidden = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+/// "28°C" badge, hidden when the device doesn't report a temperature.
+class TempPill: Pill {
+    private var hasValue = false
+    /// Makes room for the health badge next to it while that one is expanded.
+    var isCovered = false { didSet { refresh() } }
+
+    func set(_ celsius: Int?, name: String?) {
+        hasValue = celsius != nil
+        if let c = celsius {
+            text.stringValue = "\(c)°C"
+            setAccessibilityLabel("\(name.map { "\($0.capitalized) battery" } ?? "Battery") temperature \(c) degrees Celsius")
+        }
+        refresh()
+    }
+    /// No live reading: keep the badge, drop the number.
+    func blank() { text.stringValue = "—"; setAccessibilityLabel("Battery temperature unavailable") }
+
+    private func refresh() {
+        let hide = isCovered || !hasValue
+        if isHidden != hide { isHidden = hide }
+    }
+}
+
+/// "♡ 98%" badge. Hovering it shows the charge cycles in place: the popup is a non-activating
+/// panel of a menu bar app, where standard tooltips don't appear.
+class HealthPill: Pill {
+    private var short = "", long = ""
+    var onDetail: ((Bool) -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
-        isHidden = true
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -446,6 +486,7 @@ class HealthPill: NSView {
 
     func showDetail(_ on: Bool) {
         text.stringValue = on ? long : short
+        onDetail?(on && long != short)
         layer?.backgroundColor = NSColor.white.withAlphaComponent(on ? 0.16 : 0.09).cgColor
     }
     override func mouseEntered(with event: NSEvent) { showDetail(true) }

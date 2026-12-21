@@ -610,11 +610,12 @@ final class StatusBarController: NSObject {
             l.append("Battery: \(st.socLabel) · \(st.remainWh.map(String.init) ?? "?") of \(st.capacityWh.map(String.init) ?? "?") Wh")
             l.append("Input: \(Int(st.inW)) W · Output: \(Int(st.outW)) W")
             l.append("Battery power: \(st.batteryW.map { "\(Int($0)) W" } ?? "n/a") · smoothed net: \(st.smoothedNetW.map { "\(Int($0)) W" } ?? "n/a")")
+            l.append("Temperature: " + (st.tempC.map { "\($0)°C" } ?? "not reported"))
             l.append("Time line: \(st.timeLabel)")
             l.append("Faults: " + (st.faults.isEmpty ? "none" : st.faults.map { "\($0.name) \($0.code)" }.joined(separator: ", ")))
             if !st.packs.isEmpty {
                 l.append("Packs: " + st.packs.map { p in
-                    "\(p.name) \(p.soc.map { "\($0)%" } ?? "?") \(p.remainWh.map(String.init) ?? "?")/\(p.capacityWh.map(String.init) ?? "?") Wh"
+                    "\(p.name) \(p.soc.map { "\($0)%" } ?? "?") \(p.remainWh.map(String.init) ?? "?")/\(p.capacityWh.map(String.init) ?? "?") Wh" + (p.tempC.map { " \($0)°C" } ?? "")
                 }.joined(separator: " | "))
             }
         } else {

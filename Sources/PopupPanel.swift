@@ -171,7 +171,7 @@ class PopupPanel: NSPanel {
                 c.title.stringValue = p.name
                 c.health.set(soh: p.soh, cycles: p.cycles, name: p.name)
                 c.temp.set(compact ? nil : p.tempC, name: p.name)
-                c.value.stringValue = compact ? p.tempC.map { "\(pct) · \($0)°C" } ?? pct : p.remainWh.map { "\(pct) · \($0) Wh" } ?? pct
+                c.value.stringValue = compact ? p.tempC.map { "\(pct) · \(TemperatureUnit.current.label($0))" } ?? pct : p.remainWh.map { "\(pct) · \($0) Wh" } ?? pct
             }
         }
         guard packsRow.isHidden == show else { return }
@@ -435,7 +435,27 @@ class Pill: NSView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// "28°C" badge, hidden when the device doesn't report a temperature.
+/// The unit chosen in Settings. Readings stay in °C everywhere else (EcoFlow's own unit), diagnostics included.
+enum TemperatureUnit: String, CaseIterable {
+    case celsius, fahrenheit
+
+    private static let key = "temperatureUnit"
+
+    static var current: TemperatureUnit {
+        get { UserDefaults.standard.string(forKey: key).flatMap(TemperatureUnit.init) ?? .celsius }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+    }
+
+    var symbol: String { self == .celsius ? "°C" : "°F" }
+    var name: String { self == .celsius ? "Celsius" : "Fahrenheit" }
+
+    func value(_ celsius: Int) -> Int {
+        self == .celsius ? celsius : Int((Double(celsius) * 9 / 5 + 32).rounded())
+    }
+    func label(_ celsius: Int) -> String { "\(value(celsius))\(symbol)" }
+}
+
+/// "28°C" or "82°F" badge, hidden when the device doesn't report a temperature.
 class TempPill: Pill {
     private var hasValue = false
     /// Makes room for the health badge next to it while that one is expanded.
@@ -444,8 +464,9 @@ class TempPill: Pill {
     func set(_ celsius: Int?, name: String?) {
         hasValue = celsius != nil
         if let c = celsius {
-            text.stringValue = "\(c)°C"
-            setAccessibilityLabel("\(name.map { "\($0.capitalized) battery" } ?? "Battery") temperature \(c) degrees Celsius")
+            let unit = TemperatureUnit.current
+            text.stringValue = unit.label(c)
+            setAccessibilityLabel("\(name.map { "\($0.capitalized) battery" } ?? "Battery") temperature \(unit.value(c)) degrees \(unit.name)")
         }
         refresh()
     }

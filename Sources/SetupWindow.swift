@@ -12,6 +12,9 @@ class SetupWindow: NSWindow {
 
     private let updatesCheck = NSButton(checkboxWithTitle: "Check for updates automatically", target: nil, action: nil)
 
+    private let unitControl = NSSegmentedControl(labels: TemperatureUnit.allCases.map(\.symbol),
+                                                 trackingMode: .selectOne, target: nil, action: nil)
+
     private let notifyChecks: [(NotificationPref, NSButton)] = [
         (.inputLost,     NSButton(checkboxWithTitle: "Input power is lost", target: nil, action: nil)),
         (.inputRestored, NSButton(checkboxWithTitle: "Input power is restored", target: nil, action: nil)),
@@ -38,6 +41,9 @@ class SetupWindow: NSWindow {
         updatesCheck.state  = MainActor.assumeIsolated { Updater.shared.automaticallyChecks } ? .on : .off
         updatesCheck.target = self
         updatesCheck.action = #selector(toggleUpdates)
+        unitControl.selectedSegment = TemperatureUnit.allCases.firstIndex(of: .current) ?? 0
+        unitControl.target = self
+        unitControl.action = #selector(changeUnit)
         for (pref, cb) in notifyChecks {
             cb.state  = pref.isOn ? .on : .off
             cb.target = self
@@ -98,6 +104,11 @@ class SetupWindow: NSWindow {
         updatesTitle.font = .boldSystemFont(ofSize: 13)
         updatesCheck.font = .systemFont(ofSize: 12)
 
+        let unitTitle = NSTextField(labelWithString: "Temperature unit")
+        unitTitle.font = .boldSystemFont(ofSize: 13)
+        unitControl.setAccessibilityLabel("Temperature unit")
+        for (i, u) in TemperatureUnit.allCases.enumerated() { unitControl.setWidth(48, forSegment: i); unitControl.setToolTip(u.name, forSegment: i) }
+
         for (_, cb) in notifyChecks {
             cb.font = .systemFont(ofSize: 12)
         }
@@ -109,7 +120,7 @@ class SetupWindow: NSWindow {
             label("Serial Number"), serialField,
             helpBtn, statusLabel, saveBtn,
             notifTitle,
-        ] + notifyChecks.map { $0.1 } + [updatesTitle, updatesCheck])
+        ] + notifyChecks.map { $0.1 } + [unitTitle, unitControl, updatesTitle, updatesCheck])
         stack.orientation = .vertical
         stack.alignment   = .leading
         stack.spacing     = 6
@@ -123,6 +134,8 @@ class SetupWindow: NSWindow {
         stack.setCustomSpacing(16, after: saveBtn)
         stack.setCustomSpacing(4,  after: notifTitle)
         if let last = notifyChecks.last?.1 { stack.setCustomSpacing(16, after: last) }
+        stack.setCustomSpacing(6,  after: unitTitle)
+        stack.setCustomSpacing(16, after: unitControl)
         stack.setCustomSpacing(4,  after: updatesTitle)
 
         v.addSubview(stack)
@@ -199,6 +212,11 @@ class SetupWindow: NSWindow {
     @objc private func toggleUpdates() {
         let on = updatesCheck.state == .on
         MainActor.assumeIsolated { Updater.shared.automaticallyChecks = on }
+    }
+
+    // The popup reads the unit each time it opens or gets new data.
+    @objc private func changeUnit() {
+        TemperatureUnit.current = TemperatureUnit.allCases[unitControl.selectedSegment]
     }
 
     @objc private func toggleNotify(_ sender: NSButton) {

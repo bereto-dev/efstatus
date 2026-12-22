@@ -1,4 +1,4 @@
-# EFStatus (v2.8.0)
+# EFStatus (v2.9.0)
 
 A lightweight macOS menu bar app that shows real-time EcoFlow Delta 2 battery status — no phone app needed, no Node.js, no cloud subscriptions. Ships as a universal binary for Intel and Apple Silicon (macOS 13+).
 
@@ -14,7 +14,7 @@ A lightweight macOS menu bar app that shows real-time EcoFlow Delta 2 battery st
 - Battery % + remaining Wh + visual bar
 - With an extra battery attached: a MAIN / EXTRA row with each pack's % and Wh (the Wh and time estimates cover every pack)
 - Time to full / time to empty, counted to the charge limit and to where the device stops supplying power (shown as marks on the bar)
-- Battery temperature (°C), per pack when an extra battery is attached
+- Battery temperature (°C or °F, your pick in Settings), per pack when an extra battery is attached
 - Battery health; hover it for the charge cycles
 - Fault codes, in a red banner, when the device reports any
 - Live input watts (green) and output watts (red)
@@ -89,7 +89,7 @@ Because the app isn't notarized (no Apple Developer account needed), macOS will 
 
 Right-click the menu bar icon → **Check for Updates…** / **Settings…** / **About EFStatus** / **Quit EFStatus**.
 
-Settings also has **Check for updates automatically** (on by default).
+Settings also has **Temperature unit** (°C by default, or °F) and **Check for updates automatically** (on by default).
 
 ## Credentials
 
@@ -141,6 +141,10 @@ chmod +x diag.sh
 ```
 
 ## Changelog
+
+### 2.9.0 — Celsius or Fahrenheit
+- Pick °C or °F for the battery temperature in **Settings → Temperature unit**. It stays in °C until you change it
+- **Copy Diagnostics** always reports °C
 
 ### 2.8.0 — Battery temperature
 - The popup shows the battery's temperature (°C) next to its health. With an extra battery, each pack shows its own

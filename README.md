@@ -1,4 +1,4 @@
-# EFStatus (v2.9.0)
+# EFStatus (v2.9.1)
 
 A lightweight macOS menu bar app that shows real-time EcoFlow Delta 2 battery status — no phone app needed, no Node.js, no cloud subscriptions. Ships as a universal binary for Intel and Apple Silicon (macOS 13+).
 
@@ -141,6 +141,11 @@ chmod +x diag.sh
 ```
 
 ## Changelog
+
+### 2.9.1 — Numbers even without the live feed
+- **Fixed:** when EcoFlow's live feed didn't connect, the menu bar stayed at `—` even though the app was receiving data. It now shows the numbers and updates them every 10 seconds until the live feed is back
+- **Fewer password prompts:** after an update, macOS may ask once for access to your saved EcoFlow keys, and that's it for that version. Re-entering your keys in Settings now always saves them
+- **Copy Diagnostics** includes the reason the live feed last failed
 
 ### 2.9.0 — Celsius or Fahrenheit
 - Pick °C or °F for the battery temperature in **Settings → Temperature unit**. It stays in °C until you change it

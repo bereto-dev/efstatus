@@ -36,10 +36,11 @@ On first launch (and whenever you change keys in Settings), **Save & Connect** c
 - EcoFlow Delta 2 ✅ (tested)
 - EcoFlow Delta 2 + Delta 2 Max Extra Battery ✅ (tested)
 - EcoFlow Delta 3 Max ✅ (tested)
+- EcoFlow Delta Pro + Extra Battery ✅ (tested by a user, on grid power and on battery)
 
 **Likely compatible** (same API structure, untested)
 - EcoFlow Delta 2 Max
-- EcoFlow Delta Pro, with or without extra batteries (dedicated support since 2.6.1, built from a user's device data)
+- EcoFlow Delta Pro without an extra battery, or with two
 - EcoFlow Delta Max
 - Delta 3
 - Delta Mini

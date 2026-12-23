@@ -1,5 +1,8 @@
 import Foundation
 import Security
+import os
+
+private let credLog = Logger(subsystem: "com.efstatus.app", category: "credentials")
 
 struct Credentials: Codable {
     let accessKey: String
@@ -12,6 +15,9 @@ struct Credentials: Codable {
 enum CredentialsManager {
     private static let service = "com.efstatus.app"
     private static let account = "ecoflow-api"
+    /// Build that created the Keychain item. Every release is a different app to the Keychain.
+    private static let ownerKey = "keychainItemBuild"
+    private static var currentBuild: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
     private static let legacyKeys = ["accessKey", "secretKey", "serial"]
 
     static func save(_ c: Credentials) {
@@ -21,13 +27,21 @@ enum CredentialsManager {
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        let attrs: [String: Any] = [kSecValueData as String: data]
-        if SecItemUpdate(query as CFDictionary, attrs as CFDictionary) == errSecItemNotFound {
-            var add = query
-            add[kSecValueData as String] = data
-            add[kSecAttrLabel as String] = "EFStatus — EcoFlow API credentials"
-            SecItemAdd(add as CFDictionary, nil)
+        var add = query
+        add[kSecValueData as String] = data
+        add[kSecAttrLabel as String] = "EFStatus — EcoFlow API credentials"
+        // Replace instead of update: macOS lets the build that created the item read it without
+        // asking, while updating an item made by another version prompts (and fails if denied).
+        SecItemDelete(query as CFDictionary)
+        var status = SecItemAdd(add as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         }
+        guard status == errSecSuccess else {
+            credLog.error("Keychain save failed: \(status, privacy: .public)")
+            return
+        }
+        UserDefaults.standard.set(currentBuild, forKey: ownerKey)
         legacyKeys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
     }
 
@@ -43,6 +57,8 @@ enum CredentialsManager {
         if SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
            let data = out as? Data,
            let c = try? JSONDecoder().decode(Credentials.self, from: data) {
+            // First read after an update: take the item over, so this version isn't asked again.
+            if UserDefaults.standard.string(forKey: ownerKey) != currentBuild { save(c) }
             return c
         }
         return migrateLegacy()

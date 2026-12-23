@@ -11,6 +11,8 @@ final class MQTTClient {
     var onMessage:    ((String, [String: Any]) -> Void)?
     var onConnect:    (() -> Void)?
     var onDisconnect: ((Error?) -> Void)?
+    /// The network can't reach the server yet (blocked, no DNS…); it keeps trying on its own.
+    var onWaiting:    ((Error) -> Void)?
     var onActivity:   (() -> Void)?   // any inbound packet (PUBLISH, PINGRESP, …)
     /// SUBACK granted (return code other than 0x80). Not called for a refusal.
     var onSubscribed: (() -> Void)?
@@ -72,6 +74,8 @@ final class MQTTClient {
                 case .ready:
                     self.sendLocked(self.connectPacket())
                     self.startReceivingLocked(conn)
+                case .waiting(let err):
+                    DispatchQueue.main.async { self.onWaiting?(err) }
                 case .failed(let err):
                     self.failLocked(err)
                 case .cancelled:

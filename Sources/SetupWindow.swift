@@ -22,7 +22,7 @@ class SetupWindow: NSWindow {
         (.fullCharge,    NSButton(checkboxWithTitle: "Battery is fully charged", target: nil, action: nil)),
     ]
 
-    convenience init() {
+    convenience init(credentials: Credentials?) {
         self.init(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
             styleMask:   [.titled, .closable],
@@ -33,7 +33,7 @@ class SetupWindow: NSWindow {
         isReleasedWhenClosed = false
         center()
         buildUI()
-        if let c = CredentialsManager.load() {
+        if let c = credentials {
             accessKeyField.stringValue = c.accessKey
             secretKeyField.stringValue = c.secretKey
             serialField.stringValue    = c.serial

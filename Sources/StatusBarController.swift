@@ -31,6 +31,7 @@ final class StatusBarController: NSObject {
     private var silentReconnects = 0               // reconnects since the feed last delivered data
     private var mqttRawMessages  = 0               // PUBLISH payloads this session
     private var mqttDataMessages = 0               // ...that carried device state
+    private var mqttLastError: (text: String, at: Date)?   // why the live feed last failed, for diagnostics
     private var mqttSamples: [String: [String: Any]] = [:] // latest raw payload per typeCode, for diagnostics
 
     // Timers
@@ -98,6 +99,7 @@ final class StatusBarController: NSObject {
         api = EcoFlowAPI(accessKey: c.accessKey, secretKey: c.secretKey, serial: c.serial)
         deviceState.removeAll()
         mqttSamples.removeAll()
+        mqttLastError = nil
         pollKeys = []
         mqttWanted = true
         mqttLink.resetForNewSession()
@@ -167,6 +169,7 @@ final class StatusBarController: NSObject {
             } catch {
                 await MainActor.run {
                     guard self.connectGen == gen, self.mqttWanted else { return }
+                    self.noteMQTTError("access request", error)
                     self.updatePolling()
                     self.scheduleReconnect()
                 }
@@ -205,8 +208,13 @@ final class StatusBarController: NSObject {
             guard let self, let client, self.mqttClient === client else { return }
             self.handleMQTTMessage(json)
         }
-        client.onDisconnect = { [weak self, weak client] _ in
+        client.onWaiting = { [weak self, weak client] err in
             guard let self, let client, self.mqttClient === client else { return }
+            self.noteMQTTError("waiting for network", err)
+        }
+        client.onDisconnect = { [weak self, weak client] err in
+            guard let self, let client, self.mqttClient === client else { return }
+            self.noteMQTTError("connection", err)
             self.mqttClient = nil
             self.mqttLive = false
             self.lastMQTTPacketAt = nil
@@ -228,6 +236,7 @@ final class StatusBarController: NSObject {
         lastMQTTPacketAt = nil
         guard let c = mqttClient else { return }
         c.onDisconnect = nil
+        c.onWaiting = nil
         c.onMessage = nil
         c.onConnect = nil
         c.onSubscribed = nil
@@ -251,6 +260,12 @@ final class StatusBarController: NSObject {
         }
         markOnline()
         updateUI()
+    }
+
+    private func noteMQTTError(_ stage: String, _ error: Error?) {
+        let text = error.map { "\($0.localizedDescription) (\(($0 as NSError).domain) \(($0 as NSError).code))" } ?? "closed by the server"
+        mqttLastError = ("\(stage): \(text)", Date())
+        connLog.error("Live feed \(stage, privacy: .public): \(text, privacy: .public)")
     }
 
     private func scheduleReconnect() {
@@ -340,7 +355,9 @@ final class StatusBarController: NSObject {
                     }
                     self.restFailures = 0
                     self.markOnline()
-                    completion?(self.updateUI())
+                    // Not inside `completion?(…)`: with no completion Swift skips the argument too.
+                    let st = self.updateUI()
+                    completion?(st)
                 }
             } catch {
                 await MainActor.run {
@@ -627,6 +644,7 @@ final class StatusBarController: NSObject {
         l.append("Live feed (MQTT): \(mqttLive ? "delivering data" : mqttClient != nil ? "connected, no data yet" : "not connected")" +
                  " · last data \(ago(lastMQTTMessageAt)) · last packet \(ago(lastMQTTPacketAt))")
         l.append("Messages this session: \(mqttDataMessages) with data / \(mqttRawMessages) total · silent reconnects: \(silentReconnects)")
+        if let e = mqttLastError { l.append("Last live feed error: \(e.text) · \(ago(e.at))") }
         l.append("REST polling: \(pollInterval > 0 ? "every \(Int(pollInterval)) s" : "off") · \(pollKeys.count) selected keys")
 
         l.append(""); l.append("== Live feed sample (latest message per type) ==")
@@ -647,7 +665,7 @@ final class StatusBarController: NSObject {
 
     @objc func showSetup() {
         if setupWin == nil {
-            setupWin = SetupWindow()
+            setupWin = SetupWindow(credentials: creds)
             setupWin?.onSave = { [weak self] creds in self?.connect(creds) }
         }
         NSApp.activate(ignoringOtherApps: true)

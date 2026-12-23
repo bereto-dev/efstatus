@@ -20,10 +20,8 @@ struct EFStatus {
     var gridV: Double? = nil
     /// Charge limit set on the device (%), when below 100.
     var chargeLimit: Int? = nil
-    /// Where the energy stops for the user (%): AC output cutoff while AC is in use, else the
-    /// battery's own discharge floor. `floorIsAC` says which one it is.
+    /// The discharge limit set on the device (%): where the battery stops supplying power.
     var dischargeFloor: Int? = nil
-    var floorIsAC = false
     /// Battery health (%) and charge cycles of the main pack, when reported.
     var soh: Int? = nil
     var cycles: Int? = nil
@@ -88,7 +86,7 @@ struct EFStatus {
         }
         if let t = timeToEmptyMin {
             return ("\(fmtTime(t)) remaining",
-                    dischargeFloor.map { floorIsAC ? "until AC off at \($0)%" : "until shutoff at \($0)%" })
+                    dischargeFloor.map { "until shutoff at \($0)%" })
         }
         if remainWh == nil { return ("Calculating…", nil) }
         if let l = chargeLimit, let s = soc, s >= l, hasInputPower {
@@ -157,7 +155,7 @@ final class EcoFlowAPI {
         "ems.lcdShowSoc", "inv.acInVol",
         "bms_emsStatus.maxChargeSoc", "bms_emsStatus.minDsgSoc", "ems.maxChargeSoc", "ems.minDsgSoc",
         "pd.errCode", "inv.errCode", "mppt.faultCode", "bms_bmsStatus.bmsFault", "bmsMaster.bmsFault",
-        "pd.minAcoutSoc", "bms_bmsStatus.soh", "bms_bmsStatus.cycles", "bmsMaster.soh", "bmsMaster.cycles",
+        "bms_bmsStatus.soh", "bms_bmsStatus.cycles", "bmsMaster.soh", "bmsMaster.cycles",
         "bms_bmsStatus.temp", "bmsMaster.temp",
         "cmsBattSoc", "ems.soc", "soc", "powInSumW", "powOutSumW",
         "wattsInSum", "wattsOutSum", "inputWatts", "outputWatts", "inputPower", "outputPower",
@@ -358,14 +356,10 @@ final class EcoFlowAPI {
         let deviceLabel = isProGen ? (d("bmsMaster.designCap") >= 60_000 ? "DELTA PRO" : "DELTA MAX")
                         : isDelta3 ? "DELTA 3" : isDelta2 ? "DELTA 2" : "ECOFLOW"
 
-        // Limits set in the device's app. The usable floor is the AC cutoff while AC powers something
-        // (the inverter shuts off there), otherwise the battery's own discharge floor.
+        // Limits set in the device's app. pd.minAcoutSoc is not a limit: it goes with the AC auto-on
+        // setting, and read 10 on a DELTA 2 whose discharge limit is 5.
         let limit = dOpt("bms_emsStatus.maxChargeSoc", "ems.maxChargeSoc").map { Int($0) }
-        let dsgFloor = dOpt("bms_emsStatus.minDsgSoc", "ems.minDsgSoc").map { Int($0) }
-        let acFloor = dOpt("pd.minAcoutSoc").map { Int($0) }
-        let acInUse = d("inv.outputWatts") > 0
-        var floor = dsgFloor, floorIsAC = false
-        if acInUse, let a = acFloor, a > (dsgFloor ?? 0) { floor = a; floorIsAC = true }
+        let floor = dOpt("bms_emsStatus.minDsgSoc", "ems.minDsgSoc").map { Int($0) }
 
         // Faults. Only fields that read 0 on healthy DELTA 2 and DELTA Pro units count: the BMS
         // errCode / allErrCode fields carry non-zero values in normal operation, so they're ignored.
@@ -387,7 +381,6 @@ final class EcoFlowAPI {
                         gridV: dOpt("inv.acInVol").map { $0 / 1000 },
                         chargeLimit: limit.flatMap { (1..<100).contains($0) ? $0 : nil },
                         dischargeFloor: floor.flatMap { (1..<100).contains($0) ? $0 : nil },
-                        floorIsAC: floorIsAC,
                         soh: dOpt(mainPrefix + "soh").flatMap { (1...100).contains(Int($0)) ? Int($0) : nil },
                         cycles: dOpt(mainPrefix + "cycles").map { Int($0) },
                         tempC: dOpt(mainPrefix + "temp").map { Int($0.rounded()) },
